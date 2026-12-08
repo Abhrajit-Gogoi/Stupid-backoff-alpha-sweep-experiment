@@ -1,5 +1,9 @@
 # Turn the two novels into a list of tokens.
 # A token is a word, or one punctuation mark on its own.
+# Chapter headings and illustration captions are not story text, so they
+# are removed before tokenizing. Gutenberg writes apostrophes as a curly
+# mark (’), which is normalized to a straight one so that a contraction
+# like "don't" stays a single token.
 
 import re
 import urllib.request
@@ -26,6 +30,19 @@ BOOKS = {
 # anything else that isn't a space becomes its own token.
 TOKEN = re.compile(r"[a-z]+(?:'[a-z]+)?|[0-9]+|[^a-z0-9\s]", re.I)
 
+# a chapter heading sits alone on its line: "CHAPTER II." or " Chapter I"
+HEADING = re.compile(r"^\s*chapter\s+[ivxlc0-9]+\.?\s*$", re.I)
+
+# an illustration caption is bracketed and may span several lines; some
+# markers are bare, with no caption at all. A caption may close with two
+# brackets, when it holds an inner bracketed copyright line, so the
+# second closing bracket has to be eaten here as well.
+ILLUSTRATION = re.compile(r"\[illustration:.*?\]\]?|\[illustration\]", re.I | re.S)
+
+# editorial notes in square brackets, such as a letter heading. The
+# novels' own prose does not use brackets.
+EDITORIAL = re.compile(r"\[[^\[\]]{0,120}\]")
+
 
 def novel_body(text, first_line):
     start = text.find("*** START OF")
@@ -39,8 +56,16 @@ def novel_body(text, first_line):
     return body[at:]
 
 
+def clean(body):
+    body = ILLUSTRATION.sub(" ", body)
+    body = EDITORIAL.sub(" ", body)
+    lines = [l for l in body.splitlines() if not HEADING.match(l)]
+    return "\n".join(lines)
+
+
 def tokenize(text, first_line):
-    body = novel_body(text, first_line).replace("_", "")
+    body = clean(novel_body(text, first_line)).replace("_", "")
+    body = body.replace("\u2019", "'").replace("\u2018", "'")
     return [t.lower() for t in TOKEN.findall(body)]
 
 

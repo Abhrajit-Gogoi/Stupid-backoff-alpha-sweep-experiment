@@ -48,6 +48,8 @@ If the history itself was never seen, alpha sits on every next word and cancels.
 
 Then we tried a real history. On the first 2,000 tokens of Pride and Prejudice, "truth" occurs twice. Once the next token is "is". Once it is UNK. Each has raw score 0.5. An exclamation mark never follows "truth" there. Its raw score is 0.0014, and after we divide by z = 1.3394 its probability is about 0.00105.
 
+> Correction, 8 December 2026: those two values come from the tokens as they stood then. With the corrected tokenizer the same row gives z = 1.3374 and P = 0.3739. The raw scores do not change.
+
 `check_row.py` has to print `toy row ok` before the sweep is worth reading. That check was holding by 16 September, and the bigram scorer was the same code we were about to run on the books.
 
 ## 17–22 September 2026
@@ -64,6 +66,8 @@ The full grid is in results/sweep.csv. The choice is in results/chosen.csv. The 
 | Emma | 2,000 | 0.8 | 34.16 | 34.83 | 0.321 | 233 |
 | Emma | 10,000 | 0.6 | 72.18 | 73.79 | 0.181 | 749 |
 | Emma | 50,000 | 0.4 | 126.02 | 126.02 | 0.080 | 2029 |
+
+> Correction, 8 December 2026: this grid came from a tokenizer that still counted chapter headings and illustration captions and tore contractions apart at curly apostrophes. We fixed the tokenizer and reran the sweep, so this table and every claim drawn from it, including the next entry, are superseded by the December entry at the end.
 
 0.1 is the worst alpha in every row. The curve bottoms near 0.6. The gap above 0.4 is small.
 
@@ -82,3 +86,42 @@ The test slice of Emma at 50,000 tokens is harder than its development slice, ab
 ## 23 September 2026
 
 We wrote these notes from the csv. The claim we are willing to make is narrow. For these two novels and this bigram setup, 0.4 is not the development winner at 2,000 or 10,000 tokens. At 50,000 tokens it wins on Emma and loses on Pride and Prejudice. Brants et al. used 5-grams from 13 million tokens up, and they scored BLEU. Our numbers do not speak to that setting, and they do not say anything about Kneser-Ney.
+
+## 5–19 November 2026
+
+We put the experiment where other people can read it. The scripts moved into src/ and the sweep went in with its figure and the notes on 5 November. The draft plot came out of the public tree on 12 November. On 19 November the figure was settled: run.py writes only the journal figure, and make_fig1.py can rebuild that figure from the two csv files on its own.
+
+## 23 November 2026
+
+The manuscript went into the repository. It teaches the scoring rule before it uses it, proves the two identities, checks one real history by hand, and reports the sweep in two tables that keep the development choice apart from the test minimum. Before it went in we checked every printed number against the csv files: both tables, the vocabulary sizes, the UNK rates, the gap in percent and in bits, and the worked row. The PDF carries both authors in its metadata.
+
+## 5 December 2026
+
+The faculty review of the draft produced three changes. We cut a citation to an earlier lab paper that was not doing any work in the text. We state alpha = 0.4 in the worked example that runs through the word "truth". We dropped the sentence about an unseen history z, because the sweep never scores one. The revised manuscript was committed and pushed with both authors still in the PDF metadata.
+
+## 8 December 2026
+
+In the days after the faculty revision we went back through the preprocessing with the raw books open, and prepare.py had four problems. Curly apostrophes were never normalized, so the 757 in the Pride body and the 1,226 in Emma tore contractions apart: "don't" arrived as three tokens. Chapter headings were counted as story text, 60 lines in Pride and 54 in Emma. So were the 155 illustration captions and bare illustration markers in Pride and the one bracketed editorial note in Emma. Only the license block and the contents list were being cut.
+
+We corrected all four steps in prepare.py. Apostrophes are normalized to straight ones before tokenizing, heading lines are dropped, illustration spans are dropped including captions that close with two brackets, and bracketed editorial notes are dropped. The raw books are not touched. The token files held 148,374 and 196,428 tokens before the correction and hold 145,514 and 194,353 now. A test pass went through both files: no curly mark, bracket, or heading structure survives, contractions are whole, both books still start at their first sentence, and both are long enough for the 54,000-token split.
+
+The real row of the hand check moved with the tokens. "truth" still appears twice before a next word, "is" and UNK, each with raw score 0.5, and the unseen exclamation mark still scores 0.0014, but the normalizer is now z = 1.3374 and P(is | truth) = P(UNK | truth) = 0.3739 instead of 1.3394 and 0.3733. The toy row did not change and still prints `toy row ok`.
+
+The grid was rerun end to end, and the headline changed with it. 0.4 wins none of the six development cells. The winner is 0.6 in Pride and Prejudice at all three sizes and in Emma at 50,000 tokens, and 0.8 in Emma at 2,000 and 10,000 tokens, where it beats 0.6 by 0.014 development perplexity at 10,000. 0.6 still holds the lowest test perplexity in all six cells, 0.1 is still the worst value in every cell, and every test history is still seen, so alpha still moves every test probability. The winner's test perplexity sits 0.7 to 2.0 percent below 0.4's, which is 0.010 to 0.029 bits on the Chen and Goodman scale.
+
+| Book | Training tokens | Chosen on dev | Chosen test pp | 0.4 test pp | Test UNK rate | Vocab |
+| --- | --- | --- | --- | --- | --- | --- |
+| Pride and Prejudice | 2,000 | 0.6 | 32.80 | 33.11 | 0.3135 | 200 |
+| Pride and Prejudice | 10,000 | 0.6 | 72.00 | 73.44 | 0.1500 | 729 |
+| Pride and Prejudice | 50,000 | 0.6 | 108.91 | 109.66 | 0.0530 | 2203 |
+| Emma | 2,000 | 0.8 | 31.98 | 32.46 | 0.3255 | 233 |
+| Emma | 10,000 | 0.8 | 68.82 | 69.82 | 0.1875 | 759 |
+| Emma | 50,000 | 0.6 | 123.23 | 125.25 | 0.0875 | 2070 |
+
+The vocabularies come out at 200, 729, and 2,203 types for Pride and Prejudice and 233, 759, and 2,070 for Emma, so perplexity still climbs with the prefix and we still compare alpha only inside one size. The Emma 50,000 test slice is still harder than its development slice, 123.23 against 111.37, and Pride now moves the other way, 108.91 against 114.65.
+
+The paper was rewritten around the new grid. The abstract and the discussion now say that 0.4 wins none of the six cells; the two tables, the vocabulary sizes, the worked row, and the gap range were all replaced from the csv files. Two claims were corrected against their sources while we were in there. Brants et al. do not lose 1.49 BLEU from the backoff factor alone: their NIST system also uses a reduced beam and a mixture of 5-, 6-, and 7-gram models with a factor optimized for each order, and together those modifications cost 1.49 at the largest training size. And alpha does not move the raw score of a seen pair, only the probability through the normalizer, so the paper now says probability. Lemma 2 keeps its proof, with a note on why its premise never holds here: a cutoff of 2 gives every vocabulary word a follower in the prefix, so every history we score has a positive context count.
+
+The docx builder had three formatting faults, all fixed. A continuation line of a numbered equation leaked a literal ">" into the body, code spans kept their backticks, and the space after a bold lead or a caption was eaten, so "Lemma 1 (normalizer)." ran straight into "If". The document and the PDF were rebuilt: eight pages, both tables, the figure, both authors in the PDF metadata. The cover letter now reports the six-cell result and carries today's date. The verification script reads the paper and the PDF against the two csv files and ends with FAILURES: none.
+
+The claim we are willing to make now is narrower than the one from 23 September. For these two novels and this bigram setup, 0.4 is not the development winner in any of the six cells; the winner is 0.6 four times and 0.8 twice; the gaps run 0.7 to 2.0 percent; and 0.4 is never the worst value. We still have one contiguous split per book, so we still attach no significance test to those gaps, and Brants et al.'s setting, 5-grams from 13 million tokens up scored in BLEU, is still untouched.
