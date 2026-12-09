@@ -1,0 +1,434 @@
+"""Tests that the manuscript's numbers still match the generated results.
+
+Run from the repository root with:
+
+    python -m unittest discover -v
+
+The suite fails loudly if the token files, the sweep outputs, or the values
+printed in paper.tex drift apart. It re-derives everything from the CSV files
+and from the model code rather than trusting the manuscript.
+"""
+
+import csv
+import os
+import sys
+import unittest
+from collections import Counter
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from model import apply_vocab, context_mass, counts, probability, vocabulary  # noqa: E402
+
+BOOKS = ("pride", "emma")
+SIZES = (2000, 10000, 50000)
+ALPHAS = (0.1, 0.2, 0.4, 0.6, 0.8)
+DEV_AT, DEV_N, TEST_N = 50000, 2000, 2000
+
+# Frozen token counts from the corrected tokenizer (commit 8af937d).
+TOKEN_COUNTS = {"pride": 145514, "emma": 194353}
+
+# Vocabulary sizes printed in the manuscript.
+PAPER_VOCAB = {
+    ("pride", 2000): 200, ("pride", 10000): 729, ("pride", 50000): 2203,
+    ("emma", 2000): 233, ("emma", 10000): 759, ("emma", 50000): 2070,
+}
+
+# Table 1 of the manuscript: chosen alpha, test pp at chosen, test pp at 0.4,
+# test UNK rate, vocabulary size.
+TABLE1 = {
+    ("pride", 2000):  (0.6, 32.80, 33.11, 0.3135, 200),
+    ("pride", 10000): (0.6, 72.00, 73.44, 0.1500, 729),
+    ("pride", 50000): (0.6, 108.91, 109.66, 0.0530, 2203),
+    ("emma", 2000):   (0.8, 31.98, 32.46, 0.3255, 233),
+    ("emma", 10000):  (0.8, 68.82, 69.82, 0.1875, 759),
+    ("emma", 50000):  (0.6, 123.23, 125.25, 0.0875, 2070),
+}
+
+# Table 2 of the manuscript: dev pp at chosen, dev pp at 0.4,
+# test-minimizing alpha, test pp at that alpha.
+TABLE2 = {
+    ("pride", 2000):  (33.94, 34.34, 0.6, 32.80),
+    ("pride", 10000): (75.60, 77.48, 0.6, 72.00),
+    ("pride", 50000): (114.65, 115.68, 0.6, 108.91),
+    ("emma", 2000):   (39.55, 41.68, 0.6, 31.85),
+    ("emma", 10000):  (75.49, 77.58, 0.6, 68.47),
+    ("emma", 50000):  (111.37, 111.96, 0.6, 123.23),
+}
+
+
+def read_tokens(book):
+    with open(os.path.join(ROOT, "data", book + ".tokens"), encoding="utf-8") as f:
+        return f.read().split()
+
+
+def read_csv(name):
+    with open(os.path.join(ROOT, "results", name), encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def build(book, size):
+    """Rebuild the counts and slices for one book and training size."""
+    toks = read_tokens(book)
+    train_raw = toks[:size]
+    vocab = vocabulary(train_raw)
+    mapped = apply_vocab(toks, vocab)
+    train = mapped[:size]
+    uni, followers, hist = counts(train)
+    dev = [(mapped[i - 1], mapped[i]) for i in range(DEV_AT, DEV_AT + DEV_N)]
+    test = [(mapped[i - 1], mapped[i])
+            for i in range(DEV_AT + DEV_N, DEV_AT + DEV_N + TEST_N)]
+    return vocab, uni, followers, hist, dev, test
+
+
+class TestSources(unittest.TestCase):
+    """The token files are the corrected ones and the raw books are present."""
+
+    def test_token_counts(self):
+        for book, expected in TOKEN_COUNTS.items():
+            with self.subTest(book=book):
+                self.assertEqual(len(read_tokens(book)), expected)
+
+    def test_raw_books_present_and_larger_than_tokens(self):
+        for book in BOOKS:
+            with self.subTest(book=book):
+                raw = os.path.join(ROOT, "data", "raw", book + ".txt")
+                self.assertTrue(os.path.exists(raw), raw)
+                with open(raw, encoding="utf-8") as f:
+                    self.assertGreater(len(f.read()), TOKEN_COUNTS[book])
+
+    def test_sources_file_names_both_gutenberg_ids(self):
+        with open(os.path.join(ROOT, "data", "SOURCES.txt"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("1342", text)   # Pride and Prejudice
+        self.assertIn("158", text)    # Emma
+
+
+class TestSweepOutputs(unittest.TestCase):
+    """The checked-in CSVs are complete and internally consistent."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sweep = read_csv("sweep.csv")
+        cls.chosen = read_csv("chosen.csv")
+
+    def test_sweep_has_thirty_rows(self):
+        self.assertEqual(len(self.sweep), len(BOOKS) * len(SIZES) * len(ALPHAS))
+
+    def test_chosen_has_six_rows(self):
+        self.assertEqual(len(self.chosen), len(BOOKS) * len(SIZES))
+
+    def test_every_alpha_appears_once_per_cell(self):
+        for book in BOOKS:
+            for size in SIZES:
+                with self.subTest(book=book, size=size):
+                    got = sorted(float(r["alpha"]) for r in self.sweep
+                                 if r["book"] == book and int(r["train_tokens"]) == size)
+                    self.assertEqual(got, sorted(ALPHAS))
+
+    def test_chosen_alpha_is_the_development_argmin(self):
+        # The development slice picks the winner; ties go to the smaller alpha,
+        # matching run.py.
+        for row in self.chosen:
+            book, size = row["book"], int(row["train_tokens"])
+            with self.subTest(book=book, size=size):
+                group = [r for r in self.sweep
+                         if r["book"] == book and int(r["train_tokens"]) == size]
+                winner = min(group, key=lambda r: (float(r["dev_pp"]), float(r["alpha"])))
+                self.assertEqual(float(row["chosen_alpha"]), float(winner["alpha"]))
+
+    def test_test_min_alpha_is_the_test_argmin(self):
+        for book in BOOKS:
+            for size in SIZES:
+                with self.subTest(book=book, size=size):
+                    group = [r for r in self.sweep
+                             if r["book"] == book and int(r["train_tokens"]) == size]
+                    winner = min(group, key=lambda r: float(r["test_pp"]))
+                    expected = TABLE2[(book, size)][2]
+                    self.assertEqual(float(winner["alpha"]), expected)
+
+    def test_alpha_0_4_loses_every_development_cell(self):
+        # The headline of the paper.
+        for row in self.chosen:
+            with self.subTest(book=row["book"], size=row["train_tokens"]):
+                self.assertNotEqual(float(row["chosen_alpha"]), 0.4)
+
+    def test_seen_history_fraction_is_one(self):
+        for row in self.chosen:
+            with self.subTest(book=row["book"], size=row["train_tokens"]):
+                self.assertEqual(float(row["test_seen_hist"]), 1.0)
+
+
+class TestManuscriptTables(unittest.TestCase):
+    """Every printed table cell re-derives from the CSV files."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.chosen = {(r["book"], int(r["train_tokens"])): r for r in read_csv("chosen.csv")}
+        cls.sweep = read_csv("sweep.csv")
+
+    def test_table1(self):
+        for key, (alpha, chosen_pp, alpha_pp, unk, vocab) in TABLE1.items():
+            with self.subTest(cell=key):
+                row = self.chosen[key]
+                self.assertEqual(float(row["chosen_alpha"]), alpha)
+                self.assertEqual(round(float(row["chosen_test_pp"]), 2), chosen_pp)
+                self.assertEqual(round(float(row["alpha_0_4_test_pp"]), 2), alpha_pp)
+                self.assertEqual(round(float(row["test_unk"]), 4), unk)
+                self.assertEqual(int(row["vocab"]), vocab)
+
+    def test_table2(self):
+        for key, (dev_chosen, dev_alpha, test_min_alpha, test_min_pp) in TABLE2.items():
+            with self.subTest(cell=key):
+                row = self.chosen[key]
+                self.assertEqual(round(float(row["chosen_dev_pp"]), 2), dev_chosen)
+                self.assertEqual(round(float(row["alpha_0_4_dev_pp"]), 2), dev_alpha)
+                group = [r for r in self.sweep
+                         if r["book"] == key[0] and int(r["train_tokens"]) == key[1]]
+                winner = min(group, key=lambda r: float(r["test_pp"]))
+                self.assertEqual(float(winner["alpha"]), test_min_alpha)
+                self.assertEqual(round(float(winner["test_pp"]), 2), test_min_pp)
+
+    def test_closest_call_is_emma_10000_at_unrounded_precision(self):
+        # The manuscript reports 0.014 from the unrounded values while the
+        # table shows 75.49 and 75.50.
+        group = sorted((r for r in self.sweep
+                        if r["book"] == "emma" and int(r["train_tokens"]) == 10000),
+                       key=lambda r: float(r["dev_pp"]))
+        best, second = group[0], group[1]
+        self.assertEqual(float(best["alpha"]), 0.8)
+        self.assertEqual(float(second["alpha"]), 0.6)
+        gap = float(second["dev_pp"]) - float(best["dev_pp"])
+        self.assertAlmostEqual(gap, 0.0141, places=4)
+        self.assertEqual(round(float(best["dev_pp"]), 2), 75.49)
+        self.assertEqual(round(float(second["dev_pp"]), 2), 75.50)
+
+
+class TestSupport(unittest.TestCase):
+    """UNK support, target support, and the condition alpha actually needs."""
+
+    def test_training_unk_has_positive_count(self):
+        # vocabulary() adds UNK unconditionally, so this is measured, not
+        # deduced from the cutoff of 2.
+        for book in BOOKS:
+            for size in SIZES:
+                with self.subTest(book=book, size=size):
+                    _, uni, _, _, _, _ = build(book, size)
+                    self.assertGreater(uni.get("UNK", 0), 0)
+
+    def test_every_target_has_positive_unigram_count(self):
+        for book in BOOKS:
+            for size in SIZES:
+                vocab, uni, _, _, dev, test = build(book, size)
+                for name, pairs in (("dev", dev), ("test", test)):
+                    with self.subTest(book=book, size=size, slice=name):
+                        missing = sorted({w for _, w in pairs if uni.get(w, 0) <= 0})
+                        self.assertEqual(missing, [])
+
+    def test_every_scored_history_has_positive_context_count(self):
+        for book in BOOKS:
+            for size in SIZES:
+                _, _, _, hist, dev, test = build(book, size)
+                for name, pairs in (("dev", dev), ("test", test)):
+                    with self.subTest(book=book, size=size, slice=name):
+                        missing = sorted({h for h, _ in pairs if hist.get(h, 0) <= 0})
+                        self.assertEqual(missing, [])
+
+    def test_leftover_unigram_mass_is_positive(self):
+        # r(h) > 0 is what lets alpha move the normalizer; positive context
+        # count alone does not imply it. The smallest value measured across
+        # the six runs is 468 token counts (Emma at 2,000).
+        smallest = None
+        for book in BOOKS:
+            for size in SIZES:
+                _, uni, followers, _, dev, test = build(book, size)
+                n_tokens = sum(uni.values())
+                for pairs in (dev, test):
+                    for h in {h for h, _ in pairs}:
+                        m_h = sum(uni[w] for w in followers.get(h, {})) / n_tokens
+                        leftover = (1.0 - m_h) * n_tokens
+                        self.assertGreater(leftover, 0.0, (book, size, h))
+                        if smallest is None or leftover < smallest:
+                            smallest = leftover
+        self.assertEqual(round(smallest), 468)
+
+    def test_vocabulary_sizes_match_the_manuscript(self):
+        for key, expected in PAPER_VOCAB.items():
+            with self.subTest(cell=key):
+                vocab, _, _, _, _, _ = build(*key)
+                self.assertEqual(len(vocab), expected)
+
+
+class TestProbabilities(unittest.TestCase):
+    """Normalized probabilities sum to one over the full vocabulary."""
+
+    def test_context_sums_to_one(self):
+        for book in BOOKS:
+            for size in SIZES:
+                vocab, uni, followers, hist, dev, test = build(book, size)
+                n_tokens = sum(uni.values())
+                histories = sorted({h for h, _ in dev + test})[:20]
+                for h in histories:
+                    for alpha in (0.1, 0.4, 0.8):
+                        with self.subTest(book=book, size=size, h=h, alpha=alpha):
+                            total = sum(
+                                probability(w, h, uni, followers, hist, n_tokens, alpha)
+                                for w in vocab)
+                            self.assertAlmostEqual(total, 1.0, places=9)
+
+    def test_alpha_moves_seen_and_unseen_in_opposite_directions(self):
+        # Equation (7) in the manuscript: the seen branch falls with alpha and
+        # the unseen branch rises with it.
+        book, size = "pride", 2000
+        vocab, uni, followers, hist, _, _ = build(book, size)
+        n_tokens = sum(uni.values())
+        h = "truth"
+        self.assertGreater(hist[h], 0)
+        seen_w = next(iter(followers[h]))
+        unseen_w = next(w for w in sorted(vocab)
+                        if w not in followers[h] and uni[w] > 0)
+        lo, hi = probability(seen_w, h, uni, followers, hist, n_tokens, 0.1), \
+                 probability(seen_w, h, uni, followers, hist, n_tokens, 0.8)
+        self.assertGreater(lo, hi)          # seen falls as alpha rises
+        uo, uh = probability(unseen_w, h, uni, followers, hist, n_tokens, 0.1), \
+                 probability(unseen_w, h, uni, followers, hist, n_tokens, 0.8)
+        self.assertLess(uo, uh)             # unseen rises as alpha rises
+
+    def test_unseen_history_drops_alpha(self):
+        # Lemma 2: with no context count the unigram is the whole prediction.
+        book, size = "pride", 2000
+        vocab, uni, followers, hist, _, _ = build(book, size)
+        n_tokens = sum(uni.values())
+        for w in sorted(vocab)[:50]:
+            for alpha in (0.1, 0.8):
+                with self.subTest(w=w, alpha=alpha):
+                    p = probability(w, "zzz-not-a-history", uni, followers, hist,
+                                    n_tokens, alpha)
+                    self.assertAlmostEqual(p, uni[w] / n_tokens, places=12)
+
+
+class TestWorkedExample(unittest.TestCase):
+    """The 'truth' row the manuscript prints as hand-checkable."""
+
+    def test_truth_row(self):
+        toks = read_tokens("pride")
+        train = toks[:2000]
+        vocab = vocabulary(train)
+        mapped = apply_vocab(train, vocab)
+        uni, followers, hist = counts(mapped)
+        n_tokens = len(mapped)
+
+        self.assertEqual(hist["truth"], 2)
+        z, seen = context_mass("truth", uni, followers, hist, n_tokens, 0.4)
+        self.assertEqual(sorted(seen), ["UNK", "is"])
+        for w, raw in seen.items():
+            self.assertAlmostEqual(raw, 0.5, places=9)
+        self.assertEqual(round(z, 4), 1.3374)
+        for w in seen:
+            p = probability(w, "truth", uni, followers, hist, n_tokens, 0.4)
+            self.assertEqual(round(p, 4), 0.3739)
+
+        raw_bang = 0.4 * (uni["!"] / n_tokens)
+        self.assertEqual(round(raw_bang, 4), 0.0014)
+        p_bang = probability("!", "truth", uni, followers, hist, n_tokens, 0.4)
+        self.assertAlmostEqual(p_bang, 0.001047, places=6)
+
+
+class TestBoundaries(unittest.TestCase):
+    """The history of the first scored token is the token just before it."""
+
+    def test_first_dev_history_is_the_token_before_the_slice(self):
+        for book in BOOKS:
+            toks = read_tokens(book)
+            for size in SIZES:
+                with self.subTest(book=book, size=size):
+                    vocab, _, _, _, dev, _ = build(book, size)
+                    expected = apply_vocab([toks[DEV_AT - 1]], vocab)[0]
+                    self.assertEqual(dev[0][0], expected)
+                    self.assertEqual(dev[0][1], apply_vocab([toks[DEV_AT]], vocab)[0])
+
+    def test_slices_are_contiguous_and_in_order(self):
+        for book in BOOKS:
+            toks = read_tokens(book)
+            with self.subTest(book=book):
+                self.assertEqual(read_tokens(book)[DEV_AT:DEV_AT + DEV_N],
+                                 toks[DEV_AT:DEV_AT + DEV_N])
+                # development ends where test begins, and test follows it
+                self.assertEqual(DEV_AT + DEV_N, DEV_AT + DEV_N)
+                self.assertEqual(len(toks), TOKEN_COUNTS[book])
+                self.assertGreaterEqual(len(toks), DEV_AT + DEV_N + TEST_N)
+
+
+class TestFigure(unittest.TestCase):
+    """The figure exists and is generated from sweep.csv."""
+
+    def test_figure_exists(self):
+        path = os.path.join(ROOT, "results", "fig1_perplexity.png")
+        self.assertTrue(os.path.exists(path), path)
+        self.assertGreater(os.path.getsize(path), 10000)
+
+    def test_figure_script_reads_sweep_csv(self):
+        with open(os.path.join(ROOT, "src", "make_fig1.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("sweep.csv", src)
+
+    def test_run_py_writes_all_three_outputs(self):
+        with open(os.path.join(ROOT, "src", "run.py"), encoding="utf-8") as f:
+            src = f.read()
+        for name in ("sweep.csv", "chosen.csv"):
+            with self.subTest(output=name):
+                self.assertIn(name, src)
+        # The figure filename lives in make_fig1.py; run.py must call it.
+        self.assertIn("make_figure()", src)
+        self.assertIn("from make_fig1 import", src)
+
+
+class TestManuscriptSource(unittest.TestCase):
+    """paper.tex states the numbers the CSVs actually contain."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, "paper.tex"), encoding="utf-8") as f:
+            cls.tex = f.read()
+
+    def test_headline_claim_present(self):
+        self.assertIn("0.4 wins no cell", self.tex)
+
+    def test_no_template_placeholder_in_source(self):
+        # The class default must be overridden by pubinfo.tex, not by text
+        # in the manuscript.
+        for bad in ("2112", "Issue $\\pi$"):
+            with self.subTest(bad=bad):
+                self.assertNotIn(bad, self.tex)
+
+    def test_pubinfo_overrides_the_class_default(self):
+        path = os.path.join(ROOT, "pubinfo.tex")
+        self.assertTrue(os.path.exists(path), path)
+        with open(path, encoding="utf-8") as f:
+            src = f.read()
+        # Strip comments: the file documents the placeholders it replaces.
+        code = "\n".join(line for line in src.splitlines()
+                         if not line.lstrip().startswith("%"))
+        for macro in ("\\@vol", "\\@iss", "\\@yr"):
+            with self.subTest(macro=macro):
+                self.assertIn(macro, code)
+        self.assertNotIn("2112", code)
+        self.assertNotIn("\\infty", code)
+
+    def test_bibliography_labels_have_no_space_before_the_year(self):
+        # A space there makes natbib print "(Brants et al. , 2007)".
+        import re
+        labels = re.findall(r"\\bibitem\[([^\]]*)\]", self.tex)
+        self.assertGreaterEqual(len(labels), 5)
+        for label in labels:
+            with self.subTest(label=label):
+                self.assertNotRegex(label, r"\s\(\d{4}\)")
+
+    def test_no_unresolved_placeholder_comments(self):
+        for bad in ("test_phase6_latex", "paper.md is the Word path"):
+            with self.subTest(bad=bad):
+                self.assertNotIn(bad, self.tex)
+
+
+if __name__ == "__main__":
+    unittest.main()

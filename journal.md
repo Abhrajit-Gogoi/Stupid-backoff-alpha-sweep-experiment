@@ -125,3 +125,36 @@ The paper was rewritten around the new grid. The abstract and the discussion now
 The docx builder had three formatting faults, all fixed. A continuation line of a numbered equation leaked a literal ">" into the body, code spans kept their backticks, and the space after a bold lead or a caption was eaten, so "Lemma 1 (normalizer)." ran straight into "If". The document and the PDF were rebuilt: eight pages, both tables, the figure, both authors in the PDF metadata. The cover letter now reports the six-cell result and carries today's date. The verification script reads the paper and the PDF against the two csv files and ends with FAILURES: none.
 
 The claim we are willing to make now is narrower than the one from 23 September. For these two novels and this bigram setup, 0.4 is not the development winner in any of the six cells; the winner is 0.6 four times and 0.8 twice; the gaps run 0.7 to 2.0 percent; and 0.4 is never the worst value. We still have one contiguous split per book, so we still attach no significance test to those gaps, and Brants et al.'s setting, 5-grams from 13 million tokens up scored in BLEU, is still untouched.
+
+## 8 December 2026 (LaTeX build)
+
+The LaTeX source was written from `paper.md` using the official Rose-Hulman class
+`rhumj_new.cls` and `natbib` author-year citations.  The document was compiled
+with `pdflatex` → `bibtex` → `pdflatex` ×2 under MiKTeX 25.12.  Metadata
+confirmed: Title = `Is 0.4 Still the Best Backoff Constant? Sweeping Stupid
+Backoff at 2,000, 10,000, and 50,000 Tokens`, Author = `Atharva Chavan; Abhrajit
+Gogoi`, Subject = `A sweep of the Stupid Backoff constant at small training sizes`,
+Keywords = `language modeling, smoothing, backoff, perplexity`.  All 10 pages render
+with the figure, both tables, equation (1) as a `cases` environment, Lemmas 2.1
+and 2.2, and the bibliography in the journal's author-date style.  The Phase 6
+test suite (`test_phase6_latex.py`) checks every re-derived number against the CSV
+files, verifies the PDF metadata and layout, and ends with `FAILURES: none`.
+
+The LaTeX `paper.tex` and `references.bib` are the submission-ready sources;
+they will be committed alongside `journal.md`, `paper.md`, `README.md`, and the
+results data.  Letters, bios, the review report, and `paper.md`/`paper.docx`
+remain git-excluded per `.git/info/exclude`.
+
+## 9 December 2026 (revision)
+
+A review of the submission draft found six defects, and we checked each one against the repository before changing anything. The class file was printing its own placeholders, "Volume ∞, Issue π, 2112", on the title page and in every footer, because `pubinfo.tex` did not exist and the class falls back to those strings without it. We added the file, so the masthead now reads "Submitted manuscript, December, 2026"; the journal assigns the real volume and issue after acceptance, and nothing we wrote stands in for one. The `\bibitem` labels carried a space before the year, so the PDF printed "(Brants et al. , 2007)"; removing the space from all five labels fixes every citation. The repository link on page 7 was a raw URL that clipped mid-word in the margin, and it is now a short linked phrase. The README pointed at the superseded November PDF under `paper/` and listed `make_fig1.py` as a fourth command although `run.py` already calls it; both are corrected, the old PDF is removed from the tree with `git rm`, and `paper.pdf` at the root is named as the manuscript. The header comment of `paper.tex` claimed a parity check against `paper.md` that no tracked file performs.
+
+Two sentences in the paper gave reasons that do not hold, and we replaced them with reasons we measure. The cutoff of 2 does not guarantee that every vocabulary word has a positive count, because UNK joins the vocabulary whether or not any word is rare enough to need it; we now check the count instead of deducing it, and in all six runs UNK is counted in training with counts from 289 to 1,815. And a positive context count alone does not let alpha move a probability, because what the normalizer needs is unigram mass left over, r(h) greater than 0. We measure that too: the smallest leftover mass anywhere in the six runs is 468 token counts, so the claim stands on a stronger reason than the one we gave. A support audit over all six cells found no zero-count target, no zero-count history, and no history with no leftover mass.
+
+We also added the mathematics the review asked for. Writing r(h) = 1 − m(h) for the unigram mass alpha actually scales, a seen continuation gets its pair ratio over 1 + αr(h) and an unseen one gets α times its unigram over the same denominator. Differentiating the logarithm with respect to α gives a derivative that does not depend on the word being scored: negative for words seen after the history, positive for words not seen after it, at a rate set by the history alone. That trade is what the sweep measures, and it now appears as equations (6) and (7), with the unseen-history case left to Lemma 2.2 where α drops out.
+
+The test suite the header claimed is now real. `tests/test_paper.py` holds 32 tests that re-derive both tables from the two CSV files, check the token counts, the vocabulary sizes, the worked "truth" row, the UNK counts, the leftover unigram mass, the bibliography labels, and the masthead override, and fail if any of them drift. We changed one number on purpose to confirm the suite fails loudly, then put it back. `check_row.py` now asserts the real row against the hand calculation instead of only printing it.
+
+Nothing in the revision touches the sweep. `results/sweep.csv` and `results/chosen.csv` are unchanged, and a clean checkout of the previous commit rebuilds both byte for byte, so the headline is the same one from 8 December: 0.4 wins none of the six cells. What changed around it is the framing. The paper now says the test results are exploratory rather than confirmatory, because we have read them more than once while building the paper, and it no longer compares perplexity across the three sizes as if one cause were isolated.
+
+The rebuilt PDF is 11 pages with the derivation included; the worst page is 10.7 percent empty, inside the journal's quarter-page rule, and the PDF metadata still names both authors. We restored the 8 December correction entry that the LaTeX entry had overwritten, kept that entry as its own section above, and left the multi-split extension and any change of title out of this revision.

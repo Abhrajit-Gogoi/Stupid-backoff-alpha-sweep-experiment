@@ -1,0 +1,18 @@
+% Masthead for the submission copy.
+%
+% rhumj_new.cls does \IfFileExists{pubinfo.tex}{\input{pubinfo.tex}}{...},
+% and without this file it prints its own placeholders, "Volume \infty,
+% Issue \pi, 2112", on the title page and in every running footer. Those
+% are the class defaults, not journal metadata, so this file replaces them.
+%
+% The journal assigns the real volume and issue after acceptance. Nothing
+% here is an assigned volume or issue: it only says that the file is a
+% submission and when it was sent. If the editors want different wording,
+% these three lines are the only thing that has to change.
+%
+% This file is \input from inside the class, where @ is a letter, so the
+% three macros the class reads are set directly.
+
+\gdef\@vol{Submitted manuscript}
+\gdef\@iss{December}
+\gdef\@yr{2026}

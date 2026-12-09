@@ -38,33 +38,49 @@ print("  unseen history z: P(b|z) = %.4f (unigram, alpha dropped out)" % pu)
 
 
 def first_real_row(path):
+    """The worked row in the paper: history 'truth' in the first 2000 tokens.
+
+    Every number printed here is also asserted, because the manuscript states
+    them as checked values rather than as an illustration.
+    """
     toks = open(path, encoding="utf-8").read().split()
     train = toks[:2000]
     vocab = vocabulary(train)
     mapped = apply_vocab(train, vocab)
     uni, followers, hist = counts(mapped)
-    # a short history with a few different next words, so the split is visible
-    best = None
-    for h, c in hist.items():
-        kinds = len(followers[h])
-        if 2 <= kinds <= 4 and (best is None or c < best[0]):
-            best = (c, h, kinds)
-    h = best[1]
+    n = len(mapped)
+
+    h = "truth"
+    assert h in hist, "history %r is not in the first 2000 tokens" % h
+    assert hist[h] == 2, "expected 2, got %d" % hist[h]
+
+    z, seen = context_mass(h, uni, followers, hist, n, 0.4)
+    # the two next words are 'is' and UNK, each with raw score 0.5
+    assert sorted(seen) == ["UNK", "is"], sorted(seen)
+    for w, raw in seen.items():
+        assert abs(raw - 0.5) < 1e-9, (w, raw)
+
+    assert round(z, 4) == 1.3374, z
+    for w in seen:
+        p = probability(w, h, uni, followers, hist, n, 0.4)
+        assert round(p, 4) == 0.3739, (w, p)
+
+    # '!' never follows 'truth' here, so it is scored from its unigram count
+    assert "!" in vocab, "'!' is not in the training vocabulary"
+    raw_bang = 0.4 * (uni["!"] / n)
+    assert round(raw_bang, 4) == 0.0014, raw_bang
+    p_bang = probability("!", h, uni, followers, hist, n, 0.4)
+    assert abs(p_bang - 0.001047) < 1e-6, p_bang
+
     print()
     print("real row from", path, "first 2000 tokens")
     print("  history %r appeared before a next word %d times" % (h, hist[h]))
-    z, seen = context_mass(h, uni, followers, hist, len(mapped), 0.4)
     print("  seen next words:")
     for w, raw in sorted(seen.items(), key=lambda kv: -kv[1]):
         print("    %-12s raw %.4f   P %.4f" % (w, raw, raw / z))
-    missed = None
-    for w in sorted(vocab):
-        if w not in seen and uni[w] > 0:
-            missed = w
-            break
-    raw = 0.4 * (uni[missed] / len(mapped))
-    print("  unseen next %r  raw %.6f   P %.6f" % (missed, raw, raw / z))
+    print("  unseen next %r  raw %.6f   P %.6f" % ("!", raw_bang, p_bang))
     print("  normalizer z = %.4f" % z)
+    print("real row ok")
 
 
 if __name__ == "__main__":

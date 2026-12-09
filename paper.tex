@@ -1,12 +1,13 @@
-% Draft 4, LaTeX edition.
-% This is the submission path. paper.md is the Word path; the two carry the
-% same text, and test_phase6_latex.py checks that they agree.
+% Draft 5. This file is the canonical manuscript source; paper.pdf is the
+% canonical PDF, built with pdflatex (see README.md for the exact command).
 % Every number comes from results/sweep.csv and results/chosen.csv: 0.4 wins
 % none of the six development cells, the development winner is 0.6 in four
 % cells and 0.8 in two, and the test gaps run 0.7 to 2.0 percent.
+% tests/test_paper.py re-derives those numbers from the CSV files and fails
+% if the manuscript or the results drift apart.
 % The bibliography is set by hand in the format the journal asks for, so the
 % second Austen entry carries the em dash; references.bib holds the same five
-% entries in BibTeX form.
+% entries in BibTeX form for readers who want a .bib.
 
 \documentclass{rhumj_new}
 
@@ -36,7 +37,7 @@
 
 \begin{document}
 
-\abstract{Stupid Backoff scores a word pair it has seen by its relative frequency, and an unseen pair by a constant, $\alpha$, times the score of the shorter history. Brants et al. (2007) set $\alpha$ to 0.4 from earlier experiments, and their published learning curve starts at 13 million tokens. We ask whether 0.4 is still the best of five tested constants by held-out perplexity when the training text is far smaller. We train bigram models on the first 2,000, 10,000, and 50,000 tokens of \emph{Pride and Prejudice} and of \emph{Emma}, rebuild the vocabulary inside each training prefix with a count cutoff of 2, sweep $\alpha$ over 0.1, 0.2, 0.4, 0.6, and 0.8, pick the winner on a development slice at each size, and score a frozen test slice after dividing each context's scores by their sum, so that perplexity is defined. 0.4 wins none of the six book-and-size cells; in every cell, the winning constant lowers test perplexity by 0.7 to 2.0 percent against 0.4. Every test history has a positive context count, so $\alpha$ moves the probability of every test word. Each book is one contiguous split, so we attach no significance test to these gaps and call no result the best constant beyond the five values we test. For these two novels and this bigram setup, 0.4 is not the development winner at any of the three sizes in either book: the development winner is 0.6 in four cells and 0.8 in two.}
+\abstract{Stupid Backoff scores a word pair it has seen by its relative frequency, and an unseen pair by a constant, $\alpha$, times the score of the shorter history. Brants et al. (2007) set $\alpha$ to 0.4 from earlier experiments, and their published learning curve starts at 13 million tokens. We ask whether 0.4 is still the best of five tested constants by held-out perplexity when the training text is far smaller. We train bigram models on the first 2,000, 10,000, and 50,000 tokens of \emph{Pride and Prejudice} and of \emph{Emma}, rebuild the vocabulary inside each training prefix with a count cutoff of 2, sweep $\alpha$ over 0.1, 0.2, 0.4, 0.6, and 0.8, pick the winner on a development slice at each size, and score a test slice that takes no part in that choice, after dividing each context's scores by their sum so that perplexity is defined. 0.4 wins none of the six book-and-size cells; in every cell, the winning constant lowers test perplexity by 0.7 to 2.0 percent against 0.4. Every scored history leaves some unigram mass for $\alpha$ to scale, so $\alpha$ moves the probability of every test word. Each book is one contiguous split, and we read the test results as exploratory rather than confirmatory, so we attach no significance test to these gaps and call no result the best constant beyond the five values we test. For these two novels and this bigram setup, 0.4 is not the development winner at any of the three sizes in either book: the development winner is 0.6 in four cells and 0.8 in two.}
 
 \section{Introduction}
 \label{sec:intro}
@@ -45,9 +46,9 @@ A language model answers one question: given the words so far, how likely is the
 
 The standard repair is backoff: when a pair has not been seen, the score asks a shorter history instead. Brants et al. (2007) take that idea furthest and call the result Stupid Backoff. A pair that has been seen keeps its raw relative frequency, with no discount. A pair that has not been seen gets a constant, $\alpha$, times the score of the shorter history. The scores in one context do not add to 1, so they are not probabilities, and Brants et al. say so themselves. They set $\alpha$ to 0.4, and a footnote says the value came from earlier experiments, not from a derivation \citep{brants2007}. Their learning curve runs from 13 million tokens to 2 trillion. On translation quality, Stupid Backoff with 0.4 scores about one BLEU point below interpolated Kneser-Ney at the smaller of those sizes, and the gap nearly closes at the large end \citep{brants2007}. Their strongest translation system differs from that curve in several ways at once: a reduced beam size, a mixture of 5-, 6-, and 7-gram models with a backoff factor optimized for each order, where the curve uses a fixed 5-gram order and a single fixed factor. Together, these modifications reduce the BLEU score by 1.49 points at the largest training size \citep{brants2007}. Their results already showed that the constant matters.
 
-One thing that curve does not show is what happens below 13 million tokens. Chen and Goodman (1996) compare smoothing methods and find that the winner changes as the training set shrinks, and changes again when the model grows from bigram to trigram. If that dependence reaches a few thousand tokens, a constant chosen for web-scale data need not be the constant for a few thousand words. That footnote about 0.4 is why we look at the range their curve never touches. The question we test is narrow: among five tested values, is 0.4 the constant with the lowest held-out perplexity when the training text is 2,000, 10,000, or 50,000 tokens?
+One thing that curve does not show is what happens below 13 million tokens. Chen and Goodman (1996) compare smoothing methods and find that the winner changes as the training set shrinks, and changes again when the model grows from bigram to trigram. If that dependence reaches a few thousand tokens, a constant that works at one training size need not work at another. That footnote about 0.4 is why we look at the range their curve never touches. The question we test is narrow: among five tested values, is 0.4 the constant with the lowest held-out perplexity when the training text is 2,000, 10,000, or 50,000 tokens?
 
-We keep the comparison inside Stupid Backoff. We sweep $\alpha$ over five values, pick the winner on a development slice at each training size, and score a frozen test slice. We do not reimplement Kneser-Ney and we do not measure BLEU, so nothing here speaks to the translation setting of Brants et al. (2007). Section~\ref{sec:method} describes the data, the score, two identities that we prove, and a worked example that can be checked by hand. Section~\ref{sec:results} reports the sweep. Section~\ref{sec:discussion} discusses what the numbers do to the claim about 0.4.
+We keep the comparison inside Stupid Backoff. We sweep $\alpha$ over five values, pick the winner on a development slice at each training size, and score a test slice that takes no part in that choice. The test results are exploratory rather than confirmatory: we have read them more than once while building this paper, including to see which $\alpha$ minimizes test perplexity, so we report them as descriptive point estimates. We do not reimplement Kneser-Ney and we do not measure BLEU, so nothing here speaks to the translation setting of Brants et al. (2007). Section~\ref{sec:method} describes the data, the score, two identities that we prove, and a worked example that can be checked by hand. Section~\ref{sec:results} reports the sweep. Section~\ref{sec:discussion} discusses what the numbers do to the claim about 0.4.
 
 \section{Method}
 \label{sec:method}
@@ -75,7 +76,7 @@ S(w \mid h) =
 \alpha\,\dfrac{c_{\mathrm{uni}}(w)}{N}, & \text{if } c(h,w) = 0,
 \end{cases}
 \end{equation}
-where $c(h,w)$ counts the training pairs $(h,w)$, $c_{\mathrm{ctx}}(h) = \sum_v c(h,v)$ counts the histories $h$ that have a following token, and $c_{\mathrm{uni}}(w)$ counts the tokens equal to $w$, with $N = \sum_v c_{\mathrm{uni}}(v)$. The final token of a prefix has no successor, so it adds to $c_{\mathrm{uni}}$ but not to $c_{\mathrm{ctx}}$. We map rare and unseen raw types to UNK before either count, so the mass of words seen once joins UNK. The recursion stops at the unigram. A word with count 0 would score 0; mapping rare words to UNK keeps every next word's score positive. We use a cutoff of 2, which sends a word seen once in the prefix to UNK along with the words never seen at all.
+where $c(h,w)$ counts the training pairs $(h,w)$, $c_{\mathrm{ctx}}(h) = \sum_v c(h,v)$ counts the histories $h$ that have a following token, and $c_{\mathrm{uni}}(w)$ counts the tokens equal to $w$, with $N = \sum_v c_{\mathrm{uni}}(v)$. The final token of a prefix has no successor, so it adds to $c_{\mathrm{uni}}$ but not to $c_{\mathrm{ctx}}$. We map rare and unseen raw types to UNK before either count, so the mass of words seen once joins UNK. The recursion stops at the unigram. A word with count 0 would score 0, so every word we score has to keep a positive count. We use a cutoff of 2, which sends a word seen once in the prefix to UNK along with the words never seen at all. UNK joins the vocabulary whether or not any word is rare enough to need it, so we check that count instead of deducing it from the cutoff: in all six runs UNK is counted in training, with training counts from 289 to 1,815, and every development and test target has a positive unigram count.
 
 These scores are not probabilities. The ratios $c(h,w)/c_{\mathrm{ctx}}(h)$ alone already add to 1 over the words seen after $h$, and every other word still carries a positive score. Brants et al. use the raw scores in a translation setting, where a decoder ranks alternatives; we normalize them for evaluation with perplexity, and the normalization may change rankings. Chelba et al. (2014) make perplexity defined for this kind of score by dividing each context's scores by their sum over the whole vocabulary, and we do the same. Because the seen ratios add to 1, the normalizer has a closed form. If $m(h) = \sum_{w:\,c(h,w)>0} c_{\mathrm{uni}}(w)/N$ is the unigram mass of the words seen after $h$, then
 \begin{equation}
@@ -120,6 +121,26 @@ z(h) &= \sum_{w:\,c(h,w)>0} \frac{c(h,w)}{c_{\mathrm{ctx}}(h)}
 This proves Lemma~\ref{lem:normalizer}.
 \end{proof}
 
+Lemma~\ref{lem:normalizer} also makes the role of $\alpha$ explicit. Write $r(h) = 1-m(h)$ for the unigram mass that $\alpha$ actually scales. Under the premise of Lemma~\ref{lem:normalizer},
+\begin{equation}
+\label{eq:alpha-dep}
+P(w \mid h) =
+\begin{cases}
+\dfrac{c(h,w)/c_{\mathrm{ctx}}(h)}{1 + \alpha r(h)}, & \text{if } c(h,w) > 0, \\[8pt]
+\dfrac{\alpha\, c_{\mathrm{uni}}(w)/N}{1 + \alpha r(h)}, & \text{if } c(h,w) = 0,
+\end{cases}
+\end{equation}
+and differentiating the logarithm with respect to $\alpha$ gives a derivative that does not depend on $w$ at all:
+\begin{equation}
+\label{eq:deriv}
+\frac{\partial}{\partial \alpha}\log_2 P(w \mid h) =
+\begin{cases}
+-\dfrac{r(h)}{\bigl(1 + \alpha r(h)\bigr)\,\ln 2}, & \text{if } c(h,w) > 0, \\[8pt]
+\dfrac{1}{\alpha\bigl(1 + \alpha r(h)\bigr)\,\ln 2}, & \text{if } c(h,w) = 0.
+\end{cases}
+\end{equation}
+The first branch is negative and the second is positive, so whenever $r(h) > 0$ raising $\alpha$ always moves probability away from the words seen after $h$ and toward the words not seen after $h$, at a rate set by $h$ alone rather than by which word is scored. That trade is what the sweep measures: a small $\alpha$ starves the second branch and a large one starves the first, and the development slice picks the balance between them. The remaining case, $c_{\mathrm{ctx}}(h) = 0$, is handled by Lemma~\ref{lem:unseen} below, where $\alpha$ drops out of the probability altogether.
+
 \begin{lemma}[unseen histories]
 \label{lem:unseen}
 If $c_{\mathrm{ctx}}(h) = 0$, then $P(w \mid h) = c_{\mathrm{uni}}(w)/N$ for every word $w$ and every $\alpha > 0$.
@@ -135,21 +156,21 @@ P(w \mid h) = \frac{\alpha\,c_{\mathrm{uni}}(w)/N}{\alpha}
 So $\alpha$ drops out, and the unigram is the whole prediction. This proves Lemma~\ref{lem:unseen}.
 \end{proof}
 
-Lemma~\ref{lem:normalizer} lets us compute one normalizer per history and reuse it for all five $\alpha$ values. Lemma~\ref{lem:unseen} names the case where $\alpha$ has no effect at all, though that case never arises in our runs. The cutoff of 2 gives every vocabulary word at least two occurrences in the training prefix, and only the final token of the prefix lacks a successor, so every vocabulary word has a following token somewhere in the prefix. Every history we score is a vocabulary word or UNK, both of which are in the vocabulary, so $c_{\mathrm{ctx}}(h) > 0$ everywhere and Lemma~\ref{lem:normalizer} applies to every scored pair. For each $\alpha$ we count the training prefix once, build the context and unigram tables, and score the development and test pairs with \eqref{eq:prob}, reusing the cached normalizers.
+Lemma~\ref{lem:normalizer} lets us compute one normalizer per history and reuse it for all five $\alpha$ values. Lemma~\ref{lem:unseen} names the case where $\alpha$ has no effect at all, though that case never arises in our runs. Two conditions have to hold before $\alpha$ moves a scored probability, and we check both instead of assuming either. The first is $c_{\mathrm{ctx}}(h) > 0$, which puts the pair in Lemma~\ref{lem:normalizer} rather than Lemma~\ref{lem:unseen}: a word counted two or more times appears at least twice in the prefix, at most one of those appearances is the final token, so it has a successor, and UNK is counted in training in every run. The second is $r(h) > 0$, which is what \eqref{eq:deriv} needs before $\alpha$ can move anything, because a history followed by every word in the vocabulary would leave no unigram mass for $\alpha$ to scale. Neither condition fails here. Every scored history in all six runs has a positive context count, and the smallest leftover unigram mass $r(h)N$ we measure anywhere is 468 token counts. For each $\alpha$ we count the training prefix once, build the context and unigram tables, and score the development and test pairs with \eqref{eq:prob}, reusing the cached normalizers.
 
 \subsection{A worked history}
 \label{sec:worked}
 
 Before the novels are scored, one history is checked by hand. The toy sentence is $a\,b\,a\,b\,a\,b$, with $\alpha = 0.4$. Only $b$ ever follows $a$, so $b$'s raw ratio is 1. The word $a$ never follows $a$, so its raw score is $0.4 \times 3/6 = 0.2$, and the normalizer is 1.2. The probabilities are $P(b \mid a) = 0.8333$ and $P(a \mid a) = 0.1667$, and they add to 1.
 
-Then one real history. In the first 2,000 tokens of \emph{Pride and Prejudice}, ``truth'' occurs twice as a history word. Once the next token is ``is'', and once it is UNK. Each has raw score 0.5. With $\alpha = 0.4$, the exclamation mark never follows ``truth'' there; its raw score is $\alpha$ times its unigram count over 2,000, which is 0.0014. The normalizer over the whole vocabulary is $z = 1.3374$, so $P(\text{is} \mid \text{truth}) = P(\mathrm{UNK} \mid \text{truth}) = 0.3739$ and $P(\text{\texttt{!}} \mid \text{truth})$ is about 0.00105. The script \texttt{check\_row.py} prints \texttt{toy row ok} only when the toy sentence matches this hand calculation, and we run that check before we read any sweep output.
+Then one real history. In the first 2,000 tokens of \emph{Pride and Prejudice}, ``truth'' occurs twice as a history word. Once the next token is ``is'', and once it is UNK. Each has raw score 0.5. With $\alpha = 0.4$, the exclamation mark never follows ``truth'' there; its raw score is $\alpha$ times its unigram count over 2,000, which is 0.0014. The normalizer over the whole vocabulary is $z = 1.3374$, so $P(\text{is} \mid \text{truth}) = P(\mathrm{UNK} \mid \text{truth}) = 0.3739$ and $P(\text{\texttt{!}} \mid \text{truth})$ is about 0.00105. The script \texttt{check\_row.py} asserts both rows against these hand calculations, prints \texttt{toy row ok} and \texttt{real row ok} only when they match, and we run it before we read any sweep output.
 
 \subsection{The sweep}
 \label{sec:sweep}
 
 $\alpha$ takes the values 0.1, 0.2, 0.4, 0.6, and 0.8. At each book and training size, the development slice picks the $\alpha$ with the lowest development perplexity; the test slice is scored after the choice and does not change it. Chen and Goodman (1996) show that a parameter picked at the wrong training size can erase the whole gain of a smoother, so we pick $\alpha$ fresh at each size instead of reusing one value. The 0.4 row stays in every table even when another value wins, because 0.4 is the published default we are checking, not a value we tuned.
 
-Preparing the tokens, running the check, and running the sweep take three commands: \texttt{python src/prepare.py}, \texttt{python src/check\_row.py}, and \texttt{python src/run.py}. The last command writes the full grid of 30 runs to \texttt{results/sweep.csv}, the development choices to \texttt{results/chosen.csv}, and Figure~\ref{fig:fig1} to \texttt{results/fig1\_perplexity.png}. We place the scripts, the tokenized books, the frozen results, and the figure-generation code in a public repository at \url{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}, so a reader can reproduce every number we report. Fonts and plotting come from matplotlib; the scripts otherwise use the Python standard library.
+Preparing the tokens, running the check, and running the sweep take three commands: \texttt{python src/prepare.py}, \texttt{python src/check\_row.py}, and \texttt{python src/run.py}. The last command writes the full grid of 30 runs to \texttt{results/sweep.csv}, the development choices to \texttt{results/chosen.csv}, and Figure~\ref{fig:fig1} to \texttt{results/fig1\_perplexity.png}. A fourth command, \texttt{python -m unittest discover}, re-derives every table cell from those two CSV files, checks that each vocabulary keeps UNK counted and every scored history leaves unigram mass for $\alpha$ to scale, and fails if a token file or a printed number drifts. We place the scripts, the tokenized books, the frozen results, and the figure-generation code in a public repository, which we call the \href{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}{project repository} throughout, so a reader can reproduce every number we report. The run described here uses Python 3.11.9 and matplotlib 3.11.2; every script outside the figure uses only the Python standard library.
 
 \section{Results}
 \label{sec:results}
@@ -196,13 +217,13 @@ Emma              & 50,000 & 111.37 & 111.96 & 0.6 & 123.23 \\
 \end{tabular}
 \end{table}
 
-We treat the test minima in Table~\ref{tab:sweep} as descriptive, not as tuned choices: choosing $\alpha$ on test would use the test slice for selection. 0.1 is the worst $\alpha$ in every cell, on both slices. The curve bottoms out near 0.6: among the five test values, 0.6 has the lowest test perplexity in all six cells (Table~\ref{tab:sweep}). The development slice picks 0.6 in four of the six cells and 0.8 in the other two. Those test minima are descriptive, since the model we report is always the development choice.
+We treat the test minima in Table~\ref{tab:sweep} as descriptive rather than as tuned choices: choosing $\alpha$ on test would use the test slice for selection, and the model we report is always the development choice. 0.1 is the worst $\alpha$ in every cell, on both slices. The curve bottoms out near 0.6: among the five test values, 0.6 has the lowest test perplexity in all six cells, while the development slice picks 0.6 in four cells and 0.8 in the other two.
 
-0.4 wins no cell. The development slice picks 0.6 in \emph{Pride and Prejudice} at all three sizes and in \emph{Emma} at 50,000 tokens, and it picks 0.8 in \emph{Emma} at 2,000 and 10,000 tokens. The closest of the six is \emph{Emma} at 10,000 tokens, where 0.8 edges 0.6 by 0.014 development perplexity, 75.49 against 75.50, and there the test slice prefers 0.6, 68.47 against 68.82. On \emph{Emma} at 2,000 tokens the development slice picks 0.8, 39.55 against 40.01 for 0.6, and the test slice again prefers 0.6, 31.85 against 31.98. The rule is to pick on development, so those two choices stay 0.8.
+0.4 wins no cell. The development slice picks 0.6 in \emph{Pride and Prejudice} at all three sizes and in \emph{Emma} at 50,000 tokens, and it picks 0.8 in \emph{Emma} at 2,000 and 10,000 tokens. The closest of the six is \emph{Emma} at 10,000 tokens, where 0.8 edges 0.6 by 0.014 development perplexity; the unrounded values are 75.4882 and 75.5023, which round to 75.49 and 75.50 in Table~\ref{tab:sweep}, and there the test slice prefers 0.6, 68.47 against 68.82. On \emph{Emma} at 2,000 tokens the development slice picks 0.8, 39.55 against 40.01 for 0.6, and the test slice again prefers 0.6, 31.85 against 31.98. The rule is to pick on development, so those two choices stay 0.8.
 
-In all six cells the development winner's test perplexity sits 0.7 to 2.0 percent below 0.4's. Chen and Goodman (1996) compare cross-entropy across smoothing methods; using their cross-entropy measure, we compute that a gap of about 0.014 bits is about a 1 percent change in base-2 perplexity ($2^{0.014}-1$), and our six gaps are 0.010 to 0.029 bits. So the choice of $\alpha$ does matter, though at these sizes it does not matter by much. 0.4 is never the worst $\alpha$ in any cell, on either slice; that position belongs to 0.1 in all six.
+In all six cells the development winner's test perplexity sits 0.7 to 2.0 percent below 0.4's. Chen and Goodman (1996) compare cross-entropy across smoothing methods, and their scale gives us a ruler rather than a result: a decrease of 0.014 bits in cross-entropy is a decrease of $1-2^{-0.014}$, about 1 percent, in base-2 perplexity. That conversion fixes the size of a gap; it is not itself a gap we measured. Our six gaps are 0.010 to 0.029 bits on that scale. So the choice of $\alpha$ does matter, though at these sizes it does not matter by much. 0.4 is never the worst $\alpha$ in any cell, on either slice; that position belongs to 0.1 in all six.
 
-Every test history has a positive context count, in all six runs: for each of the 2,000 test pairs, the ordered context $h$ occurs as a history in training. Some of those histories are rare words mapped to UNK, and UNK occurs in training, so history counts are positive and $\alpha$ does not cancel on these slices. We record the fraction as 1.0 so that a flat curve would have an explanation. The curves in Figure~\ref{fig:fig1} are not flat.
+Both conditions behind \eqref{eq:deriv} hold on every scored pair, in all six runs. For each of the 2,000 test pairs the ordered context $h$ occurs as a history in training, so the recorded seen-history fraction is 1.0, and some of those histories are rare words mapped to UNK, which is itself counted in training. The second condition holds as well: no scored history is followed by every word in the vocabulary, so $r(h) > 0$ everywhere and $\alpha$ scales a positive mass on every pair. We record the seen-history fraction so that a flat curve would have an explanation. The curves in Figure~\ref{fig:fig1} are not flat.
 
 \begin{figure}[H]
 \centering
@@ -211,7 +232,7 @@ Every test history has a positive context count, in all six runs: for each of th
 \label{fig:fig1}
 \end{figure}
 
-Perplexity rises as the prefix grows because the vocabulary grows with it, from about 200 types at 2,000 tokens to about 2,000 at 50,000. That is the warning Brants et al. (2007) attach to comparing perplexities across vocabularies, and we do not compare them. The higher perplexity of the 50,000-token model does not mean it is the worse model.
+Perplexity rises as the prefix grows, from about 200 types at 2,000 tokens to about 2,000 at 50,000, but the three runs differ in several ways at once: the training text, the vocabulary built from it, and the distance between training and scoring all change together, so this experiment does not isolate which of them moves the number. That is the warning Brants et al. (2007) attach to comparing perplexities across vocabularies, and we do not compare them. The higher perplexity of the 50,000-token model does not mean it is the worse model.
 
 The test slice of \emph{Emma} at 50,000 tokens is harder than its development slice, 123.23 against 111.37 at the chosen $\alpha$. \emph{Pride and Prejudice} at 50,000 tokens moves the other way: its test slice is easier than its development slice, 108.91 against 114.65. The next 2,000 tokens are a different stretch of the book, and we have no account of that difference yet. Since each book gives us one contiguous split, we also attach no significance test to these gaps.
 
@@ -220,7 +241,7 @@ The test slice of \emph{Emma} at 50,000 tokens is harder than its development sl
 
 For these two novels and this bigram setup, 0.4 is not the development winner in any of the six cells. The published constant loses the development choice in all six, but never by much, and it never collapses: it is never the worst value either, since 0.1 is worst in every cell. Among the five values we test, a constant near 0.6 fits these small prefixes a little better than 0.4, and the gaps sit between 0.7 and 2.0 percent, around the 1 percent scale we compute from the cross-entropy conversion of Chen and Goodman (1996). We think both facts belong in a conclusion about 0.4: the constant Brants et al. (2007) set from earlier experiments is not the development winner down here, and at the same time it is not far from the winner.
 
-The fixed far-ahead split limits what we ask. With a short training prefix, we ask how the model scores a much later stretch of the same book. We do not treat the two novels as six independent replications, and we do not attach significance to a single split. The design answers that narrow question; it cannot separate a change in $\alpha$ from a change in the local vocabulary of the later slice.
+The fixed far-ahead split limits what we ask. With a short training prefix, we ask how the model scores a much later stretch of the same book, and for the 2,000-token run that stretch begins 48,000 tokens after the training prefix ends. The same two slices serve every training size, so the six cells reuse one pair of passages and are not six independent replications. We do not attach significance to a single split, and because we have read the test results more than once while building this paper, we treat them as exploratory rather than as a fresh confirmation. The design answers that narrow question; it cannot separate a change in $\alpha$ from a change in the local vocabulary of the later slice.
 
 Brants et al. (2007) worked with 5-grams from 13 million tokens upward and scored BLEU. Our numbers do not speak to that setting, and they say nothing about Kneser-Ney, higher-order models, other genres, or large-corpus performance. They do speak to one thing: the range below their curve. We have not found a published $\alpha$ sweep for Stupid Backoff at these sizes, but our search is limited and we make no novelty claim; this paper is a measurement in that range.
 
@@ -235,19 +256,19 @@ We thank our sponsor, Dr. Saurabh Priyadarshi, for mentoring this work. Any erro
 \begin{thebibliography}{10}
 \setlength{\itemsep}{4pt}
 
-\bibitem[Austen (1994)]{austen1994}
+\bibitem[Austen(1994)]{austen1994}
 Austen, J. (1994). \emph{Emma}. Project Gutenberg, ebook 158. \url{https://www.gutenberg.org/ebooks/158}
 
-\bibitem[Austen (1998)]{austen1998}
+\bibitem[Austen(1998)]{austen1998}
 ---. (1998). \emph{Pride and Prejudice}. Project Gutenberg, ebook 1342. \url{https://www.gutenberg.org/ebooks/1342}
 
-\bibitem[Brants et al. (2007)]{brants2007}
+\bibitem[Brants et al.(2007)]{brants2007}
 Brants, T., Popat, A. C., Xu, P., Och, F. J., and Dean, J. (2007). Large language models in machine translation. In J. Eisner (Ed.), \emph{Proceedings of the 2007 Joint Conference on Empirical Methods in Natural Language Processing and Computational Natural Language Learning (EMNLP-CoNLL)}, 858--867. Association for Computational Linguistics, Prague, Czech Republic. \url{https://aclanthology.org/D07-1090}
 
-\bibitem[Chelba et al. (2014)]{chelba2014}
+\bibitem[Chelba et al.(2014)]{chelba2014}
 Chelba, C., Mikolov, T., Schuster, M., Ge, Q., Brants, T., Koehn, P., and Robinson, T. (2014). One billion word benchmark for measuring progress in statistical language modeling. arXiv:1312.3005. \url{https://arxiv.org/abs/1312.3005}
 
-\bibitem[Chen and Goodman (1996)]{chen1996}
+\bibitem[Chen and Goodman(1996)]{chen1996}
 Chen, S. F., and Goodman, J. (1996). An empirical study of smoothing techniques for language modeling. In \emph{34th Annual Meeting of the Association for Computational Linguistics}, 310--318. Association for Computational Linguistics, Santa Cruz, California. \url{https://aclanthology.org/P96-1041}
 
 \end{thebibliography}
