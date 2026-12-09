@@ -94,7 +94,7 @@ Perplexity is the exponential of the mean negative log probability \citep{brants
 \label{eq:ppl}
 \mathrm{PP} = 2^{-\frac{1}{T}\sum_{t=1}^{T}\log_2 P(w_t \mid w_{t-1})},
 \end{equation}
-over the $T = 2{,}000$ scored pairs of a slice, and a lower value means the model predicts the slice better. All logarithms in \eqref{eq:ppl} are base 2. We report the UNK rate of each slice next to its perplexity, because the two numbers move together when the vocabulary changes. Brants et al. (2007) warn that perplexities are not comparable across different vocabularies, since a count cutoff grows the vocabulary as the data grows, and that alone raises perplexity. Each of our training sizes has its own vocabulary (200, 729, and 2,203 types for \emph{Pride and Prejudice}, 233, 759, and 2,070 for \emph{Emma}), so we compare $\alpha$ values inside one size and never compare perplexity across sizes.
+over the $T = 2{,}000$ scored pairs of a slice, and a lower value means the model predicts the slice better. All logarithms in \eqref{eq:ppl} are base 2. We report the UNK rate of the test slice next to its perplexity, because the two numbers move together when the vocabulary changes. Brants et al. (2007) warn that perplexities are not comparable across different vocabularies, since a count cutoff grows the vocabulary as the data grows. Each of our training sizes has its own vocabulary (200, 729, and 2,203 types for \emph{Pride and Prejudice}, 233, 759, and 2,070 for \emph{Emma}), so we compare $\alpha$ values inside one size and never compare perplexity across sizes.
 
 We stay with a bigram so that there is exactly one backoff step. Even at 13 million tokens, Brants et al. (2007) report that only about 6 percent of test 5-grams occur in training in their translation setting; our bigram choice responds to that gap without claiming a directly comparable measurement. A 5-gram over a few thousand tokens would be almost pure backoff, and the quantity we want to measure would disappear inside it.
 
@@ -130,7 +130,7 @@ P(w \mid h) =
 \dfrac{\alpha\, c_{\mathrm{uni}}(w)/N}{1 + \alpha r(h)}, & \text{if } c(h,w) = 0,
 \end{cases}
 \end{equation}
-and differentiating the logarithm with respect to $\alpha$ gives a derivative that does not depend on $w$ at all:
+and differentiating the logarithm with respect to $\alpha$ gives a derivative that, within each branch, does not depend on the identity of $w$:
 \begin{equation}
 \label{eq:deriv}
 \frac{\partial}{\partial \alpha}\log_2 P(w \mid h) =
@@ -139,7 +139,7 @@ and differentiating the logarithm with respect to $\alpha$ gives a derivative th
 \dfrac{1}{\alpha\bigl(1 + \alpha r(h)\bigr)\,\ln 2}, & \text{if } c(h,w) = 0.
 \end{cases}
 \end{equation}
-The first branch is negative and the second is positive, so whenever $r(h) > 0$ raising $\alpha$ always moves probability away from the words seen after $h$ and toward the words not seen after $h$, at a rate set by $h$ alone rather than by which word is scored. That trade is what the sweep measures: a small $\alpha$ starves the second branch and a large one starves the first, and the development slice picks the balance between them. The remaining case, $c_{\mathrm{ctx}}(h) = 0$, is handled by Lemma~\ref{lem:unseen} below, where $\alpha$ drops out of the probability altogether.
+The first branch is negative and the second is positive, so whenever $r(h) > 0$ raising $\alpha$ always moves probability away from the words seen after $h$ and toward the words not seen after $h$, at a rate set by $h$ rather than by the identity of the word scored. That trade is what the sweep measures: a small $\alpha$ starves the second branch and a large one starves the first, and the development slice picks the balance between them. The remaining case, $c_{\mathrm{ctx}}(h) = 0$, is handled by Lemma~\ref{lem:unseen} below, where $\alpha$ drops out of the probability altogether.
 
 \begin{lemma}[unseen histories]
 \label{lem:unseen}
@@ -170,7 +170,7 @@ Then one real history. In the first 2,000 tokens of \emph{Pride and Prejudice}, 
 
 $\alpha$ takes the values 0.1, 0.2, 0.4, 0.6, and 0.8. At each book and training size, the development slice picks the $\alpha$ with the lowest development perplexity; the test slice is scored after the choice and does not change it. Chen and Goodman (1996) show that a parameter picked at the wrong training size can erase the whole gain of a smoother, so we pick $\alpha$ fresh at each size instead of reusing one value. The 0.4 row stays in every table even when another value wins, because 0.4 is the published default we are checking, not a value we tuned.
 
-Preparing the tokens, running the check, and running the sweep take three commands: \texttt{python src/prepare.py}, \texttt{python src/check\_row.py}, and \texttt{python src/run.py}. The last command writes the full grid of 30 runs to \texttt{results/sweep.csv}, the development choices to \texttt{results/chosen.csv}, and Figure~\ref{fig:fig1} to \texttt{results/fig1\_perplexity.png}. A fourth command, \texttt{python -m unittest discover}, re-derives every table cell from those two CSV files, checks that each vocabulary keeps UNK counted and every scored history leaves unigram mass for $\alpha$ to scale, and fails if a token file or a printed number drifts. We place the scripts, the tokenized books, the frozen results, and the figure-generation code in a public repository, which we call the \href{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}{project repository} throughout, so a reader can reproduce every number we report. The run described here uses Python 3.11.9 and matplotlib 3.11.2; every script outside the figure uses only the Python standard library.
+Preparing the tokens, running the check, and running the sweep take three commands: \texttt{python src/prepare.py}, \texttt{python src/check\_row.py}, and \texttt{python src/run.py}. The last command writes the full grid of 30 runs to \texttt{results/sweep.csv}, the development choices to \texttt{results/chosen.csv}, and Figure~\ref{fig:fig1} to \texttt{results/fig1\_perplexity.png}. A fourth command, \texttt{python -m unittest discover}, re-derives every table cell from those two CSV files, checks that each vocabulary keeps UNK counted and every scored history leaves unigram mass for $\alpha$ to scale, and fails if a token file or a printed number drifts. We place the scripts, the tokenized books, the frozen results, and the figure-generation code in a public repository, which we call the \href{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}{project repository}\footnote{The repository is at \href{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}{\nolinkurl{https://github.com/its-techxtreme/Stupid-backoff-alpha-sweep-experiment}}.}, so a reader can reproduce every number we report. The run described here uses Python 3.11.9 and matplotlib 3.11.2; every script outside the figure uses only the Python standard library.
 
 \section{Results}
 \label{sec:results}
@@ -245,9 +245,9 @@ The fixed far-ahead split limits what we ask. With a short training prefix, we a
 
 Brants et al. (2007) worked with 5-grams from 13 million tokens upward and scored BLEU. Our numbers do not speak to that setting, and they say nothing about Kneser-Ney, higher-order models, other genres, or large-corpus performance. They do speak to one thing: the range below their curve. We have not found a published $\alpha$ sweep for Stupid Backoff at these sizes, but our search is limited and we make no novelty claim; this paper is a measurement in that range.
 
-The limits of this study are specific. Our data are two novels, which means one genre of English prose. We use one contiguous split per book, so the ten-run averaging that Chen and Goodman (1996) use below 50,000 sentences is out of reach for us, and we claim no significance test. The model is a bigram only, which we chose because a longer history at these sizes is almost pure backoff. The 2,000-token development slice is also as large as its training prefix, which Chen and Goodman themselves call unrealistic; the two smallest cells carry that weakness most.
+The limits of this study are specific. Our data are two novels, which means one genre of English prose. We use one contiguous split per book and perform no repeated splits; Chen and Goodman (1996) average ten runs below 50,000 sentences and show the variation, and we claim no significance test from our single split. The model is a bigram only, which we chose because a longer history at these sizes is almost pure backoff. The 2,000-token development slice is also as large as its training prefix, which Chen and Goodman themselves call unrealistic; the two smallest cells carry that weakness most.
 
-One next step would settle the part that worries us most. We would repeat the sweep over several contiguous slices of the same books and report the spread across splits, so that a gap of this size between 0.6 and 0.4 can be called real instead of an accident of one slice.
+One next step would address the part that worries us most. We would repeat the sweep over several contiguous slices of the same books and report the spread across splits, which would show how much a gap of this size between 0.6 and 0.4 varies from passage to passage.
 
 \section*{Acknowledgments}
 
