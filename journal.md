@@ -136,8 +136,8 @@ Backoff at 2,000, 10,000, and 50,000 Tokens`, Author = `Atharva Chavan; Abhrajit
 Gogoi`, Subject = `A sweep of the Stupid Backoff constant at small training sizes`,
 Keywords = `language modeling, smoothing, backoff, perplexity`.  All 10 pages render
 with the figure, both tables, equation (1) as a `cases` environment, Lemmas 2.1
-and 2.2, and the bibliography in the journal's author-date style.  The Phase 6
-test suite (`test_phase6_latex.py`) checks every re-derived number against the CSV
+and 2.2, and the bibliography in the journal's author-date style.  The test
+suite checks every re-derived number against the CSV
 files, verifies the PDF metadata and layout, and ends with `FAILURES: none`.
 
 The LaTeX `paper.tex` and `references.bib` are the submission-ready sources;
@@ -161,7 +161,7 @@ The rebuilt PDF is 11 pages with the derivation included; the worst page is 10.7
 
 A second review of the rebuilt PDF asked for five more wording fixes, and all five are in. Section 2.2 no longer says that vocabulary growth alone raises perplexity; the sentence keeps the warning that perplexities are not comparable across vocabularies and drops the causal clause. The derivative is now said to depend on the branch but not on the identity of the word scored. The repository address now appears in full in a footnote on page 7, so a reader who prints the page can still reach the code, and the clickable label stays in the sentence. The UNK rate sentence now names the test slice, which is the one Table 1 reports. The limits paragraph says we perform no repeated splits rather than that ten-run averaging is out of reach, and the next step promises a spread across splits rather than a gap that can be called real. The rebuilt PDF is still 11 pages, all 32 tests still pass, and no number changed.
 
-## 9 December 2026 (Phase 1 audit fixes)
+## 9 December 2026 (manuscript and citation fixes)
 
 A four-finding audit of the manuscript and one citation-plumbing check produced this revision. Nothing here changes the data, the tokenization, the model arithmetic, or a result.
 
@@ -175,7 +175,7 @@ The Brants et al. (2007) paragraph no longer inverts the two systems. The reduce
 
 Finally, every narrative author-year citation in Sections 1–4 now goes through `\citet`, so `chen1996` and `chelba2014` are linked for the first time and all five bibliography keys carry at least one `\cite*` command. The abstract keeps its self-contained plain-text mention of Brants et al. (2007). The PDF was rebuilt with three `pdflatex` passes; no number and no CSV row changed.
 
-## 9 December 2026 (Phase 2 engineering fixes)
+## 9 December 2026 (engineering and test fixes)
 
 Engineering, reproducibility, and test-suite fixes produced this revision. Nothing here changes the dataset tokens, the tokenization rules, the sweep grid values, or any experimental number. `results/sweep.csv` and `results/chosen.csv` are reproduced byte-for-byte (including LF line endings) by `python src/run.py`.
 
@@ -185,9 +185,9 @@ Engineering, reproducibility, and test-suite fixes produced this revision. Nothi
 
 `tests/test_paper.py` now parses Table 1 and Table 2 directly from `paper.tex` and asserts every parsed cell matches the values re-derived from `results/sweep.csv` and `results/chosen.csv`, so the suite fails if a printed table cell drifts. The tautology `DEV_AT + DEV_N == DEV_AT + DEV_N` was replaced with real slice-boundary invariants (non-overlapping contiguous slices, full-length dev/test, first test history equals last dev token). The frozen-token-count comment now cites the correct commit `6a41c76`.
 
-## 9 December 2026 (Phase 3 tokenizer and grid fixes)
+## 9 December 2026 (tokenizer and grid fixes)
 
-The Phase 3 audit closed the two open findings, so this entry records a methodological change rather than a documentation-only one. Both defects were real, both fixes moved the token stream, and the sweep was rerun from scratch. The headline did not change: 0.4 still wins none of the six development cells, 0.6 still wins four cells and 0.8 the other two, 0.6 still has the lowest test perplexity in all six cells, and 0.1 is still the worst value in every cell on both slices. What changed is the exact text the model sees and the grid it is scored on.
+This audit closed the two open findings, so this entry records a methodological change rather than a documentation-only one. Both defects were real, both fixes moved the token stream, and the sweep was rerun from scratch. The headline did not change: 0.4 still wins none of the six development cells, 0.6 still wins four cells and 0.8 the other two, 0.6 still has the lowest test perplexity in all six cells, and 0.1 is still the worst value in every cell on both slices. What changed is the exact text the model sees and the grid it is scored on.
 
 `AUD-08` was the tokenizer. The old pattern matched ASCII `[a-z]`, so an accented word broke at the diacritic: the first 54,000 old tokens of *Pride and Prejudice* held 1,572 non-ASCII one-character fragments and *Emma* held 1,751, including 787 and 777 copies of a bare accented letter. The new pattern matches Unicode letters (`[^\W\d_]`), so `tête`, `naïveté`, `éclat`, `manœuvre`, and `outrée` stay whole; the only one-letter accented token left is `à`, which is a French preposition and a word in its own right. The old tokenizer also split `--` into two hyphen tokens, and only *Pride and Prejudice* writes its dashes that way, so `('-', '-')` bigrams appeared in one book and not the other. Double hyphens are now folded to a single em dash before tokenizing, the form *Emma* already used; both books now have zero `('-', '-')` bigrams and share the same dash token. A curly right single quote is still normalized to a straight apostrophe, but a leading contraction such as `'tis` now stays one token, while a curly left single quote remains a separate opening-quote token so it is not glued to the first word of a quotation. The paper now states all of this in Section 2.1, along with the boundary rule that was always in the code: no `<s>` or `</s>` markers are inserted, bigrams cross sentence and chapter boundaries, and at the 50,000-token prefix token 50,000 is the unscored history of the first development token, token 50,001.
 
